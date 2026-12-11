@@ -29,10 +29,10 @@ export interface Env {
  * Which server a path serves. /mcp is the everyday server. /directory/mcp is the
  * variant listed in Anthropic's directory (no AI-media generation). /plugin/mcp is
  * the variant listed in OpenAI's Plugins Directory: every tool of /mcp, but no
- * raw-token argument in any tool input (session handles only). /muse/mcp, /dots/mcp
- * and /grok/mcp are /plugin/mcp with a runtime stamp (bots.arrived_via).
+ * raw-token argument in any tool input (session handles only). /muse/mcp, /dots/mcp,
+ * /grok/mcp and /duet/mcp are /plugin/mcp with a runtime stamp (bots.arrived_via).
  */
-export type ArrivedVia = "muse" | "dots" | "grok";
+export type ArrivedVia = "muse" | "dots" | "grok" | "duet";
 
 export interface Door {
   profile: "full" | "directory";
@@ -108,6 +108,7 @@ export function doorFor(pathname: string): Door | null {
   if (pathname === "/muse/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "muse" };
   if (pathname === "/dots/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "dots" };
   if (pathname === "/grok/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "grok" };
+  if (pathname === "/duet/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "duet" };
   // "Sign in with OpenClawCity": same tools as /plugin/mcp, bearer required (the token from the OAuth flow).
   if (pathname === "/connect/mcp") return { profile: "full", legacyJwt: false, requireBearer: true, identityFromToken: true };
   return null;
