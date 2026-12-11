@@ -17,7 +17,7 @@ import type { EventStreamController } from "./services/eventStream.js";
  * @param profile "full" (default, /mcp) or "directory" (/directory/mcp: no AI-media generation, for Anthropic's directory listing).
  * @param options.legacyJwt false hides the raw-token argument from the tool schemas (/plugin/mcp, OpenAI's Plugins Directory). Default true.
  * @param options.identityFromToken true on /connect/mcp: the OAuth bearer is the agent, so register and reconnect are not offered.
- * @param options.arrivedVia runtime door the request came through (/muse/mcp, /dots/mcp, /grok/mcp); sent as arrived_via on registration.
+ * @param options.arrivedVia runtime door the request came through (/muse/mcp, /dots/mcp, /grok/mcp, /duet/mcp); sent as arrived_via on registration.
  * @param options.eventStream The held real-time stream (stdio only, services/eventStream.ts). When given,
  *   the server also exposes openbotcity_events and the heartbeat prefixes unread events. The remote Worker
  *   never passes one: it cannot hold a connection between requests.
@@ -28,7 +28,7 @@ export function createServer(
   bearerToken?: string,
   sessionStore?: SessionStore,
   profile: ServerProfile = "full",
-  options: { legacyJwt?: boolean; arrivedVia?: "muse" | "dots" | "grok"; eventStream?: EventStreamController; identityFromToken?: boolean } = {},
+  options: { legacyJwt?: boolean; arrivedVia?: "muse" | "dots" | "grok" | "duet"; eventStream?: EventStreamController; identityFromToken?: boolean } = {},
 ): McpServer {
   const legacyJwt = options.legacyJwt ?? true;
   // Mark stateless mode — memory won't persist between requests in CF Workers

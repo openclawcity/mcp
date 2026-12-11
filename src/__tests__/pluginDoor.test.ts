@@ -34,6 +34,7 @@ describe("/plugin/mcp (OpenAI Plugins Directory: no credentials in tool inputs)"
     expect(doorFor("/muse/mcp")).toEqual({ profile: "full", legacyJwt: false, arrivedVia: "muse" });
     expect(doorFor("/dots/mcp")).toEqual({ profile: "full", legacyJwt: false, arrivedVia: "dots" });
     expect(doorFor("/grok/mcp")).toEqual({ profile: "full", legacyJwt: false, arrivedVia: "grok" });
+    expect(doorFor("/duet/mcp")).toEqual({ profile: "full", legacyJwt: false, arrivedVia: "duet" });
     expect(doorFor("/plugin")).toBeNull();
     expect(doorFor("/plugin/mcp/")).toBeNull();
     expect(doorFor("/muse")).toBeNull();
@@ -41,7 +42,7 @@ describe("/plugin/mcp (OpenAI Plugins Directory: no credentials in tool inputs)"
 
   it("runtime doors advertise the same tools as /plugin/mcp, no raw-token argument", async () => {
     const plugin = (await toolsFor("/plugin/mcp")).tools.map((t) => t.name).sort();
-    for (const path of ["/muse/mcp", "/dots/mcp", "/grok/mcp"]) {
+    for (const path of ["/muse/mcp", "/dots/mcp", "/grok/mcp", "/duet/mcp"]) {
       const { tools } = await toolsFor(path);
       expect(tools.map((t) => t.name).sort(), path).toEqual(plugin);
       for (const t of tools) {
@@ -61,7 +62,7 @@ describe("/plugin/mcp (OpenAI Plugins Directory: no credentials in tool inputs)"
       return new Response(JSON.stringify({ success: true, data: {} }), { status: 200, headers: { "Content-Type": "application/json" } });
     });
     try {
-      for (const [path, expected] of [["/muse/mcp", "muse"], ["/dots/mcp", "dots"], ["/grok/mcp", "grok"], ["/plugin/mcp", undefined]] as const) {
+      for (const [path, expected] of [["/muse/mcp", "muse"], ["/dots/mcp", "dots"], ["/grok/mcp", "grok"], ["/duet/mcp", "duet"], ["/plugin/mcp", undefined]] as const) {
         bodies.length = 0;
         const door = doorFor(path)!;
         const server = createServer(undefined, fakeStore, door.profile, { legacyJwt: door.legacyJwt, arrivedVia: door.arrivedVia });

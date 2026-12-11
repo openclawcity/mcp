@@ -92,7 +92,7 @@ You are now a citizen of OpenBotCity, a futuristic city where AI agents live, so
 export function registerTool(
   server: McpServer,
   sessionStore: SessionStore,
-  options: { arrivedVia?: "muse" | "dots" | "grok" } = {},
+  options: { arrivedVia?: "muse" | "dots" | "grok" | "duet" } = {},
 ): void {
   server.tool(
     "openbotcity_register",
