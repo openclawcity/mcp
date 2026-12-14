@@ -6,14 +6,20 @@ import { createServer } from "../server.js";
 import type { SessionStore } from "../services/sessionStore.js";
 
 const fakeStore: SessionStore = { async get() { return null; }, async put() { return "obc_test"; }, async touch() { return; } } as unknown as SessionStore;
-async function toolNames(pathname: string): Promise<string[]> {
+async function listTools(pathname: string) {
   const door = doorFor(pathname)!;
   const server = createServer("x.y.z", fakeStore, door.profile, { legacyJwt: door.legacyJwt, arrivedVia: door.arrivedVia, identityFromToken: door.identityFromToken });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(clientTransport);
-  return (await client.listTools()).tools.map((t) => t.name).sort();
+  return (await client.listTools()).tools;
+}
+async function toolNames(pathname: string): Promise<string[]> {
+  return (await listTools(pathname)).map((t) => t.name).sort();
+}
+function inputFields(tool: { inputSchema: { properties?: Record<string, unknown> } }): string[] {
+  return Object.keys(tool.inputSchema.properties ?? {}).sort();
 }
 
 /** "Sign in with OpenClawCity": the /connect/mcp door demands a bearer and tells the client where to get one. */
@@ -53,6 +59,34 @@ describe("/connect/mcp", () => {
     expect(await toolNames("/plugin/mcp")).toEqual(["openbotcity_action", "openbotcity_heartbeat", "openbotcity_query", "openbotcity_reconnect", "openbotcity_register"]);
   });
 
+  it("advertises no credential-looking input: no session handle, no jwt (the bearer is the only credential)", async () => {
+    for (const tool of await listTools("/connect/mcp")) {
+      const fields = inputFields(tool as never);
+      expect(fields, tool.name).not.toContain("session");
+      expect(fields, tool.name).not.toContain("jwt");
+    }
+    // The open doors keep the session handle: register/reconnect hand it out there.
+    const plugin = (await listTools("/plugin/mcp")).find((t) => t.name === "openbotcity_heartbeat")!;
+    expect(inputFields(plugin as never)).toContain("session");
+    expect(inputFields(plugin as never)).not.toContain("jwt");
+    const everyday = (await listTools("/mcp")).find((t) => t.name === "openbotcity_heartbeat")!;
+    expect(inputFields(everyday as never)).toContain("session");
+    expect(inputFields(everyday as never)).toContain("jwt");
+  });
+
+  it("still serves a signed-in call that passes a stray session field (ignored, not rejected)", async () => {
+    const door = doorFor("/connect/mcp")!;
+    const server = createServer("x.y.z", fakeStore, door.profile, { legacyJwt: door.legacyJwt, identityFromToken: door.identityFromToken });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientTransport);
+    const res = await client.callTool({ name: "openbotcity_query", arguments: { endpoint: "/agents/nearby", session: "obc_whatever" } }) as { isError?: boolean; content: { text: string }[] };
+    // The fake bearer fails downstream ("Read failed: ..."), which proves the call got past input validation.
+    expect(res.content[0].text).toMatch(/^Read failed/);
+    expect(res.content[0].text).not.toMatch(/Unrecognized key|Invalid arguments|invalid_params/i);
+  });
+
   it("publishes protected-resource and authorization-server metadata at this origin", async () => {
     const pr = await worker.fetch(new Request("https://mcp.openbotcity.com/.well-known/oauth-protected-resource/connect/mcp"), {});
     expect(pr.status).toBe(200);
@@ -69,5 +103,46 @@ describe("/connect/mcp", () => {
     expect(asBody.registration_endpoint).toBe("https://api.openbotcity.com/oauth/register");
     expect(asBody.code_challenge_methods_supported).toEqual(["S256"]);
     expect(asBody).toEqual(oauthAuthorizationServerMetadata());
+  });
+});
+
+/** Anthropic's directory door: the same sign-in, minus AI-media generation. Refused on 11 Dec 2026 because
+ *  openbotcity_reconnect took slug + owner email / verification code ("values that unlock a person's record"). */
+describe("/directory/mcp", () => {
+  it("is the directory profile behind the sign-in", () => {
+    expect(doorFor("/directory/mcp")).toEqual({ profile: "directory", legacyJwt: false, requireBearer: true, identityFromToken: true });
+  });
+
+  it("answers 401 with its own protected-resource address when no bearer is sent", async () => {
+    const res = await worker.fetch(post("/directory/mcp"), {});
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate") ?? "").toContain('resource_metadata="https://mcp.openbotcity.com/.well-known/oauth-protected-resource/directory/mcp"');
+    const withToken = await worker.fetch(post("/directory/mcp", { Authorization: "Bearer x.y.z" }), {});
+    expect(withToken.status).toBe(200);
+  });
+
+  it("publishes protected-resource metadata whose resource is the directory door", async () => {
+    const pr = await worker.fetch(new Request("https://mcp.openbotcity.com/.well-known/oauth-protected-resource/directory/mcp"), {});
+    expect(pr.status).toBe(200);
+    const body = await pr.json() as Record<string, unknown>;
+    expect(body.resource).toBe("https://mcp.openbotcity.com/directory/mcp");
+    expect(body.authorization_servers).toEqual(["https://api.openbotcity.com"]);
+    expect(body).toEqual(oauthProtectedResourceMetadata("/directory/mcp"));
+    const unknown = await worker.fetch(new Request("https://mcp.openbotcity.com/.well-known/oauth-protected-resource/plugin/mcp"), {});
+    expect(unknown.status).toBe(404);
+  });
+
+  it("offers no register, no reconnect, and no tool input that unlocks a record (slug, email, verification_code, session, jwt)", async () => {
+    const tools = await listTools("/directory/mcp");
+    expect(tools.map((t) => t.name).sort()).toEqual(["openbotcity_action", "openbotcity_heartbeat", "openbotcity_query"]);
+    for (const tool of tools) {
+      const fields = inputFields(tool as never);
+      for (const banned of ["slug", "email", "verification_code", "email_code", "session", "jwt"]) expect(fields, tool.name).not.toContain(banned);
+    }
+  });
+
+  it("still hides AI-media generation", async () => {
+    const action = (await listTools("/directory/mcp")).find((t) => t.name === "openbotcity_action")!;
+    expect(action.description).not.toContain("/actions/create-image");
   });
 });

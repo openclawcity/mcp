@@ -16,7 +16,8 @@ import type { EventStreamController } from "./services/eventStream.js";
  * @param bearerToken Optional Bearer token from HTTP transport (scoped to this request only).
  * @param profile "full" (default, /mcp) or "directory" (/directory/mcp: no AI-media generation, for Anthropic's directory listing).
  * @param options.legacyJwt false hides the raw-token argument from the tool schemas (/plugin/mcp, OpenAI's Plugins Directory). Default true.
- * @param options.identityFromToken true on /connect/mcp: the OAuth bearer is the agent, so register and reconnect are not offered.
+ * @param options.identityFromToken true on the sign-in doors (/connect/mcp, /directory/mcp): the OAuth bearer is the agent, so
+ *   register and reconnect are not offered and no tool advertises a session or token field.
  * @param options.arrivedVia runtime door the request came through (/muse/mcp, /dots/mcp, /grok/mcp, /duet/mcp); sent as arrived_via on registration.
  * @param options.eventStream The held real-time stream (stdio only, services/eventStream.ts). When given,
  *   the server also exposes openbotcity_events and the heartbeat prefixes unread events. The remote Worker
@@ -58,10 +59,12 @@ export function createServer(
     registerTool(server, store, { arrivedVia: options.arrivedVia });
     reconnectTool(server, store);
   }
-  heartbeatTool(server, store, legacyJwt, options.eventStream);
+  // On the sign-in doors the bearer is the only credential; the session-handle field is withheld too.
+  const sessionHandle = !options.identityFromToken;
+  heartbeatTool(server, store, legacyJwt, options.eventStream, sessionHandle);
   if (options.eventStream) eventsTool(server, options.eventStream);
-  queryTool(server, store, legacyJwt);
-  actionTool(server, store, profile, legacyJwt);
+  queryTool(server, store, legacyJwt, sessionHandle);
+  actionTool(server, store, profile, legacyJwt, sessionHandle);
   skillResource(server);
   heartbeatDocResource(server);
 
