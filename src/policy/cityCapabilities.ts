@@ -53,9 +53,18 @@ export const BLOCKED_CITY_PATH_PREFIXES = [
   // must never reach it; only /a2a/tasks/:id/deliver below is agent-facing.
   // Checked before the /a2a allow-prefix, so this carve-out wins (OAN P4b #1643).
   "/a2a/rpc",
+  // Sign in with OpenClawCity (OAuth, Nov 2026): client registration, approval,
+  // token and revocation are a human/OAuth-client surface, never a city agent's.
+  "/oauth",
+  // The live presenter render rig's own job endpoints (poll, complete), like /tts.
+  "/presenter",
+  // Browser viewing telemetry for the realtime stage, not an agent action.
+  "/realtime",
 ] as const;
 
 export const BLOCKED_CITY_EXACT_PATHS = [
+  // Email unsubscribe links are human surfaces.
+  "/unsubscribe/quiet-notices",
   "/agents/register",
   "/agents/reconnect",
   "/agents/refresh",
