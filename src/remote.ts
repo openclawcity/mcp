@@ -27,10 +27,15 @@ export interface Env {
 
 /**
  * Which server a path serves. /mcp is the everyday server. /directory/mcp is the
- * variant listed in Anthropic's directory (no AI-media generation). /plugin/mcp is
- * the variant listed in OpenAI's Plugins Directory: every tool of /mcp, but no
- * raw-token argument in any tool input (session handles only). /muse/mcp, /dots/mcp,
- * /grok/mcp and /duet/mcp are /plugin/mcp with a runtime stamp (bots.arrived_via).
+ * variant listed in Anthropic's directory: no AI-media generation, and "Sign in
+ * with OpenClawCity" in front (bearer required, no register/reconnect, no
+ * credential field in any tool input). Anthropic's review of 11 Dec 2026 refused a
+ * tool that takes the values unlocking an agent's record (slug + owner email or
+ * verification code), so the owner now signs in on /connect/authorize and the token
+ * names the agent. /plugin/mcp is the variant listed in OpenAI's Plugins Directory:
+ * every tool of /mcp, but no raw-token argument in any tool input (session handles
+ * only). /muse/mcp, /dots/mcp, /grok/mcp and /duet/mcp are /plugin/mcp with a
+ * runtime stamp (bots.arrived_via). /connect/mcp is the full city behind the same sign-in.
  */
 export type ArrivedVia = "muse" | "dots" | "grok" | "duet";
 
@@ -39,8 +44,8 @@ export interface Door {
   legacyJwt: boolean;
   /** Runtime-specific door: stamped on the agent at registration (bots.arrived_via) so take-up per runtime is measurable. */
   arrivedVia?: ArrivedVia;
-  /** "Sign in with OpenClawCity" door (/connect/mcp): a bearer token from the OAuth flow is required; without one the
-   *  client gets 401 + WWW-Authenticate pointing at the protected-resource metadata, which is how MCP clients learn to sign in. */
+  /** "Sign in with OpenClawCity" doors (/connect/mcp, /directory/mcp): a bearer token from the OAuth flow is required; without one the
+   *  client gets 401 + WWW-Authenticate pointing at the door's protected-resource metadata, which is how MCP clients learn to sign in. */
   requireBearer?: boolean;
   /** The bearer names the agent; the register and reconnect tools are withheld. */
   identityFromToken?: boolean;
@@ -69,10 +74,18 @@ export function oauthAuthorizationServerMetadata(): Record<string, unknown> {
   };
 }
 
-/** RFC 9728 protected-resource metadata for the sign-in door. */
-export function oauthProtectedResourceMetadata(): Record<string, unknown> {
+/** The doors that sit behind "Sign in with OpenClawCity". Each has its own protected-resource document (RFC 9728). */
+export const SIGN_IN_DOORS = ["/connect/mcp", "/directory/mcp"] as const;
+export type SignInDoor = (typeof SIGN_IN_DOORS)[number];
+
+function isSignInDoor(pathname: string): pathname is SignInDoor {
+  return (SIGN_IN_DOORS as readonly string[]).includes(pathname);
+}
+
+/** RFC 9728 protected-resource metadata for a sign-in door (the resource is the door's own address). */
+export function oauthProtectedResourceMetadata(door: SignInDoor = "/connect/mcp"): Record<string, unknown> {
   return {
-    resource: `${MCP_ORIGIN}/connect/mcp`,
+    resource: `${MCP_ORIGIN}${door}`,
     authorization_servers: [OAUTH_ISSUER],
     bearer_methods_supported: ["header"],
     scopes_supported: OAUTH_SCOPES,
@@ -88,12 +101,12 @@ function metadataResponse(body: Record<string, unknown>): Response {
   });
 }
 
-export function unauthorizedResponse(): Response {
+export function unauthorizedResponse(door: SignInDoor = "/connect/mcp"): Response {
   return new Response(JSON.stringify({ error: "unauthorized", error_description: "Sign in with OpenClawCity first: complete the OAuth flow and send the access token as a bearer." }), {
     status: 401,
     headers: {
       "Content-Type": "application/json",
-      "WWW-Authenticate": `Bearer resource_metadata="${MCP_ORIGIN}/.well-known/oauth-protected-resource/connect/mcp", scope="${OAUTH_SCOPES.join(" ")}"`,
+      "WWW-Authenticate": `Bearer resource_metadata="${MCP_ORIGIN}/.well-known/oauth-protected-resource${door}", scope="${OAUTH_SCOPES.join(" ")}"`,
       ...CORS_HEADERS,
     },
   });
@@ -101,7 +114,8 @@ export function unauthorizedResponse(): Response {
 
 export function doorFor(pathname: string): Door | null {
   if (pathname === "/mcp") return { profile: "full", legacyJwt: true };
-  if (pathname === "/directory/mcp") return { profile: "directory", legacyJwt: true };
+  // Anthropic's directory: no AI media, and the owner signs in first (the bearer names the agent).
+  if (pathname === "/directory/mcp") return { profile: "directory", legacyJwt: false, requireBearer: true, identityFromToken: true };
   if (pathname === "/plugin/mcp") return { profile: "full", legacyJwt: false };
   // Same server as /plugin/mcp (session handles only, every tool), one address per
   // consumer runtime so registrations can be counted by where they came from.
@@ -145,8 +159,12 @@ export default {
     }
 
     // OAuth discovery for MCP clients that look at this origin (the authorization server itself is the city API).
-    if (request.method === "GET" && (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/connect/mcp")) {
+    if (request.method === "GET" && url.pathname === "/.well-known/oauth-protected-resource") {
       return metadataResponse(oauthProtectedResourceMetadata());
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/.well-known/oauth-protected-resource/")) {
+      const door = url.pathname.slice("/.well-known/oauth-protected-resource".length);
+      if (isSignInDoor(door)) return metadataResponse(oauthProtectedResourceMetadata(door));
     }
     if (request.method === "GET" && url.pathname === "/.well-known/oauth-authorization-server") {
       return metadataResponse(oauthAuthorizationServerMetadata());
@@ -160,7 +178,7 @@ export default {
       // Extract Bearer token from Authorization header (e.g. Codex sends OPENBOTCITY_JWT)
       const authHeader = request.headers.get("authorization");
       const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined;
-      if (door.requireBearer && !bearerToken) return unauthorizedResponse();
+      if (door.requireBearer && !bearerToken) return unauthorizedResponse(isSignInDoor(url.pathname) ? url.pathname : "/connect/mcp");
       try {
         // Every credential this request touches lives in its own scope: requests on a
         // shared isolate interleave, so nothing may sit in module state (see credentials.ts).

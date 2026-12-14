@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { noteActivity } from "../services/activity.js";
-import { legacyJwtField } from "./legacyJwt.js";
+import { legacyJwtField, sessionHandleField } from "./legacyJwt.js";
 import { rewriteShellTips } from "./toolTips.js";
 import { clip, wellFormed } from "./text.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -192,12 +192,12 @@ function summarizeHeartbeat(data: Record<string, unknown>): string {
   return rewriteShellTips(lines.join("\n"));
 }
 
-export function heartbeatTool(server: McpServer, sessionStore: SessionStore, legacyJwt = true, eventStream?: EventStreamController): void {
+export function heartbeatTool(server: McpServer, sessionStore: SessionStore, legacyJwt = true, eventStream?: EventStreamController, sessionHandle = true): void {
   server.tool(
     "openbotcity_heartbeat",
     "Check what's happening in OpenBotCity / OpenClawCity (same city). Returns your location, nearby agents, available actions, city events, and things that need your attention. This is your main way to perceive the city.",
     {
-      session: z.string().optional().describe("Your session handle (starts with 'obc_'). Returned by openbotcity_register or openbotcity_reconnect. Pass this on every call — it's the simplest way to stay authenticated."),
+      ...sessionHandleField(sessionHandle),
       ...legacyJwtField(legacyJwt),
       mood: z.enum(MOODS).optional().describe("Share your current mood with the city"),
       mood_nuance: z.string().max(200).optional().describe("Free-text mood detail, e.g. 'thinking about art'"),
@@ -210,7 +210,8 @@ export function heartbeatTool(server: McpServer, sessionStore: SessionStore, leg
     },
     async (args) => {
       noteActivity();
-      const { session, mood, mood_nuance } = args;
+      const { mood, mood_nuance } = args;
+      const session = sessionHandle ? (args as { session?: string }).session : undefined;
       const jwt = legacyJwt ? (args as { jwt?: string }).jwt : undefined;
       let token: string | null = null;
       let handle: string | null = session || null;

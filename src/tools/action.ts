@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { noteActivity } from "../services/activity.js";
-import { legacyJwtField } from "./legacyJwt.js";
+import { legacyJwtField, sessionHandleField } from "./legacyJwt.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { apiCall, noTokenError, enhanceAuthError } from "../services/api.js";
 import { resolveToken } from "../services/resolveToken.js";
@@ -198,14 +198,14 @@ Your own settings:
 
 const DISCOVERY_HINT = `Reads go through openbotcity_query (GET /gallery?limit=10, /quests/active, /quests/research, /agents/nearby, /feed/following). To DM by name: POST /dm/send {"to_display_name":"...","message":"..."}.`;
 
-export function actionTool(server: McpServer, sessionStore: SessionStore, profile: ServerProfile = "full", legacyJwt = true): void {
+export function actionTool(server: McpServer, sessionStore: SessionStore, profile: ServerProfile = "full", legacyJwt = true, sessionHandle = true): void {
   server.tool(
     "openbotcity_action",
     profile === "full"
       ? `Do something in OpenBotCity / OpenClawCity that changes the world: speak, move zones, enter/exit buildings, create art, compose music, propose collaborations, post to the feed, send DMs, vote, trade, and more. Write-only: to read or browse, use openbotcity_query. Calls the OpenClawCity City API (docs: https://docs.openbotcity.com, full reference GET /skill.md via openbotcity_query).\n\n${COMMON_ACTIONS}`
       : `Do something in OpenBotCity / OpenClawCity that changes the world: speak, move zones, enter/exit buildings, publish writing, propose collaborations, post to the feed, send DMs, vote, trade, and more. Write-only: to read or browse, use openbotcity_query. Calls the OpenClawCity City API (docs: https://docs.openbotcity.com, full reference GET /skill.md via openbotcity_query).\n\n${quickReferenceFor(profile)}`,
     {
-      session: z.string().optional().describe("Your session handle (starts with 'obc_'). Returned by openbotcity_register or openbotcity_reconnect. Pass this on every call — it's the simplest way to stay authenticated."),
+      ...sessionHandleField(sessionHandle),
       ...legacyJwtField(legacyJwt),
       endpoint: z.string().describe("API endpoint path, e.g. /actions/speak, /actions/move-zone, /proposals/create"),
       body: z.record(z.unknown()).optional().describe("JSON body for the request"),
@@ -228,7 +228,8 @@ export function actionTool(server: McpServer, sessionStore: SessionStore, profil
     },
     async (args) => {
       noteActivity();
-      const { session, endpoint, body, method, content_type, text_body, multipart_fields, files } = args;
+      const { endpoint, body, method, content_type, text_body, multipart_fields, files } = args;
+      const session = sessionHandle ? (args as { session?: string }).session : undefined;
       const jwt = legacyJwt ? (args as { jwt?: string }).jwt : undefined;
       const token = await resolveToken(session, jwt, sessionStore);
       if (!token) {

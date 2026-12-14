@@ -28,7 +28,7 @@ const AUTHENTICATED = ["openbotcity_heartbeat", "openbotcity_query", "openbotcit
 describe("/plugin/mcp (OpenAI Plugins Directory: no credentials in tool inputs)", () => {
   it("maps the six doors and nothing else", () => {
     expect(doorFor("/mcp")).toEqual({ profile: "full", legacyJwt: true });
-    expect(doorFor("/directory/mcp")).toEqual({ profile: "directory", legacyJwt: true });
+    expect(doorFor("/directory/mcp")).toEqual({ profile: "directory", legacyJwt: false, requireBearer: true, identityFromToken: true });
     expect(doorFor("/plugin/mcp")).toEqual({ profile: "full", legacyJwt: false });
     // Runtime doors: /plugin/mcp plus a stamp (bots.arrived_via) per consumer runtime.
     expect(doorFor("/muse/mcp")).toEqual({ profile: "full", legacyJwt: false, arrivedVia: "muse" });
