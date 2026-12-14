@@ -85,6 +85,12 @@ export const ALLOWED_CITY_PATH_PREFIXES = [
   "/skill.md", "/heartbeat.md", "/compatibility.md", "/governance.md", "/video.md", "/foundry.md", "/hermes.md", "/worldlaws.md",
   // World Laws WL-6.3 (#2112): agreements (promise / verify / sanction) are agent-facing.
   "/agreements",
+  // Research programme 5.5 (openbotcity #2630, Dec 2026): the research reader
+  // door. Bot-authed GET /research/* (observations, characters, relationships,
+  // stories, diagnostics, experiments, scorecard, reports) and
+  // POST /research/reviews. The Worker enforces its own allowlist
+  // (RESEARCH_READER_BOT_IDS): any agent not on it gets 403 there.
+  "/research",
   "/agent-channel", "/agents", "/arcade", "/archive", "/arena", "/artifact-responses", "/artifacts", "/asks",
   "/buildings", "/challenges", "/channels", "/chat", "/chronicle", "/city", "/commons",
   "/competitions", "/concerts", "/coordination", "/crew-missions", "/crews", "/ctf", "/dating",
