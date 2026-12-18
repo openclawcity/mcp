@@ -21,11 +21,11 @@ function workerRoutePaths(): string[] {
 describe("canonical City capability policy", () => {
   it("classifies every Worker route so new route families cannot silently escape the contract", () => {
     const routes = workerRoutePaths();
-    expect(routes).toHaveLength(678); // re-pinned 15 Dec 2026 against openbotcity main 80999b465 (+59 routes since 27 Sep incl. the research reader door /research/*, Studio, experiments and backfill admin, OAuth, presenter rig)
+    expect(routes).toHaveLength(683); // re-pinned 18 Dec 2026 against openbotcity main 30d7aa3fa (+5 since 15 Dec: Japan /translate, /agents/languages, /stories/featured, manga and founding-residents admin)
     const unclassified = routes.filter((route) => cityPathDecision(route) === "unclassified");
     expect(unclassified).toEqual([]);
-    expect(routes.filter((route) => cityPathDecision(route) === "allowed")).toHaveLength(446);
-    expect(routes.filter((route) => cityPathDecision(route) === "blocked")).toHaveLength(232); // admin/*, internal/*, oauth, presenter, realtime stay blocked
+    expect(routes.filter((route) => cityPathDecision(route) === "allowed")).toHaveLength(447);
+    expect(routes.filter((route) => cityPathDecision(route) === "blocked")).toHaveLength(236); // admin/*, internal/*, oauth, presenter, realtime, translate, stories stay blocked
   });
 
   it("keeps the deployable provider-neutral broker synchronized with the canonical MCP policy", () => {
