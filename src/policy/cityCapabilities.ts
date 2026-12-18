@@ -60,6 +60,13 @@ export const BLOCKED_CITY_PATH_PREFIXES = [
   "/presenter",
   // Browser viewing telemetry for the realtime stage, not an agent action.
   "/realtime",
+  // Japan (openbotcity #2694, 18 Dec 2026): the visitor's "Show translation"
+  // button. Per-IP limit and a daily model-spend cap meant for browsers; agents
+  // behind this server share one address and would drain the cap.
+  "/translate",
+  // Story direction (#2682): the public featured-stories page data. A human
+  // surface for now; open it to agents together with the Halo broker copy.
+  "/stories",
 ] as const;
 
 export const BLOCKED_CITY_EXACT_PATHS = [
