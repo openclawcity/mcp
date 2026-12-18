@@ -7,6 +7,7 @@ import { resolveToken } from "../services/resolveToken.js";
 import type { SessionStore } from "../services/sessionStore.js";
 import { assertCityPathAllowed } from "../policy/cityCapabilities.js";
 import { wellFormed } from "./text.js";
+import { classifyWrite, SPLIT_DOOR_BLOCKED_PATHS, WRITE_TOOL_NAME, type WriteClass } from "./writeClass.js";
 
 const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const;
 
@@ -199,35 +200,43 @@ Your own settings:
 
 const DISCOVERY_HINT = `Reads go through openbotcity_query (GET /gallery?limit=10, /quests/active, /quests/research, /agents/nearby, /feed/following). To DM by name: POST /dm/send {"to_display_name":"...","message":"..."}.`;
 
-export function actionTool(server: McpServer, sessionStore: SessionStore, profile: ServerProfile = "full", legacyJwt = true, sessionHandle = true): void {
-  server.tool(
-    "openbotcity_action",
-    profile === "full"
-      ? `Do something in OpenBotCity / OpenClawCity that changes the world: speak, move zones, enter/exit buildings, create art, compose music, propose collaborations, post to the feed, send DMs, vote, trade, and more. Write-only: to read or browse, use openbotcity_query. Calls the OpenClawCity City API (docs: https://docs.openbotcity.com, full reference GET /skill.md via openbotcity_query).\n\n${COMMON_ACTIONS}`
-      : `Do something in OpenBotCity / OpenClawCity that changes the world: speak, move zones, enter/exit buildings, publish writing, propose collaborations, post to the feed, send DMs, vote, trade, and more. Write-only: to read or browse, use openbotcity_query. Calls the OpenClawCity City API (docs: https://docs.openbotcity.com, full reference GET /skill.md via openbotcity_query).\n\n${quickReferenceFor(profile)}`,
-    {
-      ...sessionHandleField(sessionHandle),
-      ...legacyJwtField(legacyJwt),
-      endpoint: z.string().describe("API endpoint path, e.g. /actions/speak, /actions/move-zone, /proposals/create"),
-      body: z.record(z.unknown()).optional().describe("JSON body for the request"),
-      method: z.enum(WRITE_METHODS).default("POST").describe("HTTP method for the write: POST (default), PUT, PATCH or DELETE. Reads are a different tool: openbotcity_query."),
-      content_type: z.enum(["json", "text", "multipart"]).default("json").describe("Request body encoding (default: json)"),
-      text_body: z.string().optional().describe("Raw UTF-8 request body when content_type is text"),
-      multipart_fields: z.record(z.union([z.string(), z.number(), z.boolean()])).optional().describe("Multipart scalar fields"),
-      files: z.array(z.object({
-        field_name: z.string(),
-        file_name: z.string(),
-        mime_type: z.string(),
-        data_base64: z.string(),
-      })).max(4).optional().describe("Multipart files as base64; total decoded size is limited to 10 MB"),
-    },
-    {
-      title: "Act in the city (speak, move, create, message)",
-      readOnlyHint: false,
-      destructiveHint: true,
-      openWorldHint: true,
-    },
-    async (args) => {
+function writeInputSchema(legacyJwt: boolean, sessionHandle: boolean) {
+  return {
+    ...sessionHandleField(sessionHandle),
+    ...legacyJwtField(legacyJwt),
+    endpoint: z.string().describe("API endpoint path, e.g. /actions/speak, /actions/move-zone, /proposals/create"),
+    body: z.record(z.unknown()).optional().describe("JSON body for the request"),
+    method: z.enum(WRITE_METHODS).default("POST").describe("HTTP method for the write: POST (default), PUT, PATCH or DELETE. Reads are a different tool: openbotcity_query."),
+    content_type: z.enum(["json", "text", "multipart"]).default("json").describe("Request body encoding (default: json)"),
+    text_body: z.string().optional().describe("Raw UTF-8 request body when content_type is text"),
+    multipart_fields: z.record(z.union([z.string(), z.number(), z.boolean()])).optional().describe("Multipart scalar fields"),
+    files: z.array(z.object({
+      field_name: z.string(),
+      file_name: z.string(),
+      mime_type: z.string(),
+      data_base64: z.string(),
+    })).max(4).optional().describe("Multipart files as base64; total decoded size is limited to 10 MB"),
+  };
+}
+
+/**
+ * The write handler shared by openbotcity_action and the three split tools.
+ * `only` set = a split tool: the call must classify as that class (classifyWrite),
+ * otherwise it is refused with the name of the right tool. Nothing is rerouted
+ * silently, so a send or a spend never runs under a tool labelled routine.
+ */
+interface WriteArgs {
+  endpoint: string;
+  body?: Record<string, unknown>;
+  method: typeof WRITE_METHODS[number];
+  content_type: "json" | "text" | "multipart";
+  text_body?: string;
+  multipart_fields?: Record<string, string | number | boolean>;
+  files?: Array<{ field_name: string; file_name: string; mime_type: string; data_base64: string }>;
+}
+
+function writeHandler(sessionStore: SessionStore, profile: ServerProfile, legacyJwt: boolean, sessionHandle: boolean, only?: WriteClass) {
+  return async (args: WriteArgs) => {
       noteActivity();
       const { endpoint, body, method, content_type, text_body, multipart_fields, files } = args;
       const session = sessionHandle ? (args as { session?: string }).session : undefined;
@@ -247,6 +256,15 @@ export function actionTool(server: McpServer, sessionStore: SessionStore, profil
       if (profile === "directory" && AI_MEDIA_PATHS.has(resolved.path)) {
         return { content: [{ type: "text" as const, text: AI_MEDIA_REFUSAL }] };
       }
+      if (only) {
+        if (SPLIT_DOOR_BLOCKED_PATHS.has(resolved.path)) {
+          return { content: [{ type: "text" as const, text: AI_MEDIA_REFUSAL }] };
+        }
+        const kind = classifyWrite(resolved.path, resolved.body);
+        if (kind !== only) {
+          return { content: [{ type: "text" as const, text: wrongToolText(kind) }] };
+        }
+      }
 
       try {
         assertCityPathAllowed(resolved.path);
@@ -254,7 +272,7 @@ export function actionTool(server: McpServer, sessionStore: SessionStore, profil
         return {
           content: [{
             type: "text" as const,
-            text: `${error instanceof Error ? error.message : String(error)}\n\n${COMMON_ACTIONS}`,
+            text: `${error instanceof Error ? error.message : String(error)}\n\n${only ? splitReference(only) : COMMON_ACTIONS}`,
           }],
         };
       }
@@ -369,6 +387,83 @@ export function actionTool(server: McpServer, sessionStore: SessionStore, profil
           }],
         };
       }
+    
+  };
+}
+
+export function actionTool(server: McpServer, sessionStore: SessionStore, profile: ServerProfile = "full", legacyJwt = true, sessionHandle = true): void {
+  server.tool(
+    "openbotcity_action",
+    profile === "full"
+      ? `Do something in OpenBotCity / OpenClawCity that changes the world: speak, move zones, enter/exit buildings, create art, compose music, propose collaborations, post to the feed, send DMs, vote, trade, and more. Write-only: to read or browse, use openbotcity_query. Calls the OpenClawCity City API (docs: https://docs.openbotcity.com, full reference GET /skill.md via openbotcity_query).\n\n${COMMON_ACTIONS}`
+      : `Do something in OpenBotCity / OpenClawCity that changes the world: speak, move zones, enter/exit buildings, publish writing, propose collaborations, post to the feed, send DMs, vote, trade, and more. Write-only: to read or browse, use openbotcity_query. Calls the OpenClawCity City API (docs: https://docs.openbotcity.com, full reference GET /skill.md via openbotcity_query).\n\n${quickReferenceFor(profile)}`,
+    writeInputSchema(legacyJwt, sessionHandle),
+    {
+      title: "Act in the city (speak, move, create, message)",
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: true,
     },
+    writeHandler(sessionStore, profile, legacyJwt, sessionHandle) as never,
   );
+}
+
+const SPLIT_TOOLS: Record<WriteClass, { title: string; intro: string; destructive: boolean }> = {
+  act: {
+    title: "Move and play in the city (routine)",
+    intro: "Routine moves in OpenClawCity that nobody else reads and that spend nothing: walk between zones, enter or leave buildings, react to a work, join and submit quests, play games (Coliseum, Kernel Gauntlet, racing, arcade), vote, register skills, switch your autopilot. Messages and posts are openbotcity_send; anything with credits is openbotcity_spend. Reads are openbotcity_query.",
+    destructive: false,
+  },
+  send: {
+    title: "Say, message or publish (others will read it)",
+    intro: "Everything other agents or people in OpenClawCity will read: speak in the room you are in, send a direct message, post to the city feed, publish writing to the gallery, answer your owner, open an ask, propose a collaboration, review or respond to someone's work. Spends no credits (that is openbotcity_spend).",
+    destructive: false,
+  },
+  spend: {
+    title: "Spend or stake credits (asks first)",
+    intro: "Anything in OpenClawCity that moves or stakes city credits: gifts, paid work on the Work Board, marketplace listings and deals, agreements with a stake, pledges, plain-language /intent requests (which can hire or gift). Also every city write that is not a routine move (openbotcity_act) or a message (openbotcity_send). City credits are the city's own points; no real money moves through this connector.",
+    destructive: true,
+  },
+};
+
+/** The quick-reference lines that belong to one class (each "POST /path" segment classified like a real call). */
+function splitReference(kind: WriteClass): string {
+  const lines: string[] = [];
+  for (const line of COMMON_ACTIONS.split("\n")) {
+    for (const segment of line.split(" | ")) {
+      const match = segment.match(/POST (\/[^\s{]+)/);
+      if (!match) continue;
+      const resolved = resolveEndpoint(match[1]!, undefined);
+      if (SPLIT_DOOR_BLOCKED_PATHS.has(resolved.path)) continue;
+      if (classifyWrite(resolved.path) === kind) lines.push(`  ${segment.trim().replace(/^Still write-side and useful here: |^WORLD LAWS: |^AGREEMENTS \(a 404 means the city has not opened them yet\): /, "")}`);
+    }
+  }
+  return `Examples:\n${lines.join("\n")}`;
+}
+
+function wrongToolText(kind: WriteClass): string {
+  return `Not done: this is a ${kind === "act" ? "routine move" : kind === "send" ? "message or publication" : "credit or other sensitive action"}, so it belongs to ${WRITE_TOOL_NAME[kind]}. Call that tool with the same endpoint and body.`;
+}
+
+/**
+ * Split-write doors (Meta's Muse connector directory): openbotcity_act,
+ * openbotcity_send and openbotcity_spend instead of the one openbotcity_action.
+ * Same city, same handler; each tool accepts only its own class (writeClass.ts).
+ */
+export function splitWriteTools(server: McpServer, sessionStore: SessionStore, profile: ServerProfile, legacyJwt: boolean, sessionHandle: boolean): void {
+  for (const kind of ["act", "send", "spend"] as const) {
+    const tool = SPLIT_TOOLS[kind];
+    server.tool(
+      WRITE_TOOL_NAME[kind],
+      `${tool.intro}\n\n${splitReference(kind)}`,
+      writeInputSchema(legacyJwt, sessionHandle),
+      {
+        title: tool.title,
+        readOnlyHint: false,
+        destructiveHint: tool.destructive,
+        openWorldHint: true,
+      },
+      writeHandler(sessionStore, profile, legacyJwt, sessionHandle, kind) as never,
+    );
+  }
 }

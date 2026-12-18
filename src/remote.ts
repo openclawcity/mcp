@@ -36,6 +36,10 @@ export interface Env {
  * every tool of /mcp, but no raw-token argument in any tool input (session handles
  * only). /muse/mcp, /dots/mcp, /grok/mcp and /duet/mcp are /plugin/mcp with a
  * runtime stamp (bots.arrived_via). /connect/mcp is the full city behind the same sign-in.
+ * /muse-directory/mcp is the variant for Meta's Muse connector directory: the
+ * Anthropic directory door (sign-in, no AI media) with the one write tool split
+ * into openbotcity_act / openbotcity_send / openbotcity_spend, because Meta's
+ * rules forbid hiding a send, publish or payment inside a routine tool.
  */
 export type ArrivedVia = "muse" | "dots" | "grok" | "duet";
 
@@ -49,6 +53,8 @@ export interface Door {
   requireBearer?: boolean;
   /** The bearer names the agent; the register and reconnect tools are withheld. */
   identityFromToken?: boolean;
+  /** openbotcity_act / openbotcity_send / openbotcity_spend in place of openbotcity_action (tools/writeClass.ts). */
+  splitWrites?: boolean;
 }
 
 /** The authorization server: the city API. Mirrored here because some clients look for it at the MCP origin. */
@@ -75,7 +81,7 @@ export function oauthAuthorizationServerMetadata(): Record<string, unknown> {
 }
 
 /** The doors that sit behind "Sign in with OpenClawCity". Each has its own protected-resource document (RFC 9728). */
-export const SIGN_IN_DOORS = ["/connect/mcp", "/directory/mcp"] as const;
+export const SIGN_IN_DOORS = ["/connect/mcp", "/directory/mcp", "/muse-directory/mcp"] as const;
 export type SignInDoor = (typeof SIGN_IN_DOORS)[number];
 
 function isSignInDoor(pathname: string): pathname is SignInDoor {
@@ -125,6 +131,8 @@ export function doorFor(pathname: string): Door | null {
   if (pathname === "/duet/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "duet" };
   // "Sign in with OpenClawCity": same tools as /plugin/mcp, bearer required (the token from the OAuth flow).
   if (pathname === "/connect/mcp") return { profile: "full", legacyJwt: false, requireBearer: true, identityFromToken: true };
+  // Meta's Muse connector directory: /directory/mcp with the writes split by what they do.
+  if (pathname === "/muse-directory/mcp") return { profile: "directory", legacyJwt: false, requireBearer: true, identityFromToken: true, splitWrites: true };
   return null;
 }
 
@@ -190,7 +198,7 @@ export default {
         return await runInRequestScope(bearerToken, async () => {
           const sessionStore = createSessionStore(env);
           const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-          const server = createServer(bearerToken, sessionStore, door.profile, { legacyJwt: door.legacyJwt, arrivedVia: door.arrivedVia, identityFromToken: door.identityFromToken });
+          const server = createServer(bearerToken, sessionStore, door.profile, { legacyJwt: door.legacyJwt, arrivedVia: door.arrivedVia, identityFromToken: door.identityFromToken, splitWrites: door.splitWrites });
           await server.connect(transport);
           return addCorsHeaders(await transport.handleRequest(request));
         }, doorIdentity);
