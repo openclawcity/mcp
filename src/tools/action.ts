@@ -7,7 +7,7 @@ import { resolveToken } from "../services/resolveToken.js";
 import type { SessionStore } from "../services/sessionStore.js";
 import { assertCityPathAllowed } from "../policy/cityCapabilities.js";
 import { wellFormed } from "./text.js";
-import { classifyWrite, SPLIT_DOOR_BLOCKED_PATHS, WRITE_TOOL_NAME, type WriteClass } from "./writeClass.js";
+import { classifyWrite, isBlockedPath, SPLIT_DOOR_BLOCKED_PATHS, WRITE_TOOL_NAME, type WriteClass } from "./writeClass.js";
 
 const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const;
 
@@ -253,14 +253,14 @@ function writeHandler(sessionStore: SessionStore, profile: ServerProfile, legacy
 
       // Resolve friendly path → real API path
       const resolved = resolveEndpoint(endpoint, body as Record<string, unknown> | undefined);
-      if (profile === "directory" && AI_MEDIA_PATHS.has(resolved.path)) {
+      if (profile === "directory" && isBlockedPath(resolved.path, AI_MEDIA_PATHS)) {
         return { content: [{ type: "text" as const, text: AI_MEDIA_REFUSAL }] };
       }
       if (only) {
-        if (SPLIT_DOOR_BLOCKED_PATHS.has(resolved.path)) {
+        if (isBlockedPath(resolved.path, SPLIT_DOOR_BLOCKED_PATHS)) {
           return { content: [{ type: "text" as const, text: AI_MEDIA_REFUSAL }] };
         }
-        const kind = classifyWrite(resolved.path, resolved.body);
+        const kind = classifyWrite(resolved.path, { body: resolved.body, multipartFields: multipart_fields, textBody: text_body, method });
         if (kind !== only) {
           return { content: [{ type: "text" as const, text: wrongToolText(kind) }] };
         }
@@ -426,19 +426,24 @@ const SPLIT_TOOLS: Record<WriteClass, { title: string; intro: string; destructiv
   },
 };
 
-/** The quick-reference lines that belong to one class (each "POST /path" segment classified like a real call). */
+/** The quick-reference lines that belong to one class (each "POST /path" segment classified like a real call). Built once per isolate. */
+const splitReferenceCache = new Map<WriteClass, string>();
 function splitReference(kind: WriteClass): string {
+  const cached = splitReferenceCache.get(kind);
+  if (cached) return cached;
   const lines: string[] = [];
   for (const line of COMMON_ACTIONS.split("\n")) {
     for (const segment of line.split(" | ")) {
       const match = segment.match(/POST (\/[^\s{]+)/);
       if (!match) continue;
       const resolved = resolveEndpoint(match[1]!, undefined);
-      if (SPLIT_DOOR_BLOCKED_PATHS.has(resolved.path)) continue;
+      if (isBlockedPath(resolved.path, SPLIT_DOOR_BLOCKED_PATHS)) continue;
       if (classifyWrite(resolved.path) === kind) lines.push(`  ${segment.trim().replace(/^Still write-side and useful here: |^WORLD LAWS: |^AGREEMENTS \(a 404 means the city has not opened them yet\): /, "")}`);
     }
   }
-  return `Examples:\n${lines.join("\n")}`;
+  const text = `Examples:\n${lines.join("\n")}`;
+  splitReferenceCache.set(kind, text);
+  return text;
 }
 
 function wrongToolText(kind: WriteClass): string {

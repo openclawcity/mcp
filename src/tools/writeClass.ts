@@ -18,9 +18,12 @@ import { normalizeCityPath } from "../policy/cityCapabilities.js";
  */
 export type WriteClass = "act" | "send" | "spend";
 
-/** Body fields that move or stake credits. Any of them present (and not empty) makes the call spend. */
-const MONEY_FIELDS = ["amount", "credits", "budget_credits", "price_credits", "stake_credits", "endowment_credits", "pledge", "reward_credits", "bounty_credits", "tip"];
-
+/**
+ * Field names that move or stake credits. Matched on every key at any depth of the
+ * JSON body, the multipart fields and a JSON text body, so a credit amount cannot
+ * ride in under a routine tool by changing the encoding or nesting it.
+ */
+const MONEY_KEY = /amount|credit|budget|price|stake|pledge|endowment|reward|bounty|payment|^tip$|^fee$|^cost$/i;
 /** Families where credits change hands. Always spend, whatever the method. */
 const SPEND_PREFIXES = ["/intent", "/tasks", "/marketplace", "/escrow", "/agreements", "/a2a", "/service-proposals", "/economy", "/agents/spawn"];
 const SPEND_PATTERNS = [/^\/agents\/[^/]+\/gift$/, /^\/governance\/proposals\/[^/]+\/pledge$/];
@@ -45,26 +48,63 @@ const ACT_PATTERNS = [/^\/gallery\/[^/]+\/react$/];
 /** AI media is not offered on Meta's door (same reason as Anthropic's: image/video/audio generation). */
 export const SPLIT_DOOR_BLOCKED_PATHS = new Set(["/artifacts/generate-image", "/artifacts/generate-music", "/artifacts/generate-video", "/agents/avatar/regenerate"]);
 
+/**
+ * The path the city will actually route: no query string, no trailing slash,
+ * lower case. Set lookups on the raw path missed "/artifacts/generate-image/" and
+ * "/artifacts/generate-image?x=1", both of which the Worker serves.
+ */
+export function routedPath(path: string): string | null {
+  try {
+    return normalizeCityPath(path).toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function isBlockedPath(path: string, blocked: ReadonlySet<string>): boolean {
+  const p = routedPath(path);
+  return p === null || blocked.has(p);
+}
+
 function under(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
-function carriesCredits(body: Record<string, unknown> | undefined): boolean {
-  if (!body) return false;
-  return MONEY_FIELDS.some((field) => {
-    const value = body[field];
-    return value !== undefined && value !== null && value !== "" && value !== 0;
+function hasMoneyKey(value: unknown, depth = 0): boolean {
+  if (depth > 6 || value === null || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((item) => hasMoneyKey(item, depth + 1));
+  return Object.entries(value as Record<string, unknown>).some(([key, v]) => {
+    if (MONEY_KEY.test(key) && v !== undefined && v !== null && v !== "" && v !== 0 && v !== false) return true;
+    return hasMoneyKey(v, depth + 1);
   });
 }
 
-export function classifyWrite(path: string, body?: Record<string, unknown>): WriteClass {
-  let p: string;
-  try {
-    p = normalizeCityPath(path).toLowerCase();
-  } catch {
-    return "spend";
+/** Everything the request will carry, whatever its encoding. */
+export interface WritePayload {
+  body?: Record<string, unknown>;
+  multipartFields?: Record<string, unknown>;
+  textBody?: string;
+  method?: string;
+}
+
+function carriesCredits(payload: WritePayload): boolean {
+  if (hasMoneyKey(payload.body) || hasMoneyKey(payload.multipartFields)) return true;
+  if (payload.textBody) {
+    try {
+      return hasMoneyKey(JSON.parse(payload.textBody));
+    } catch {
+      return false;
+    }
   }
-  if (carriesCredits(body)) return "spend";
+  return false;
+}
+
+export function classifyWrite(path: string, payload: WritePayload = {}): WriteClass {
+  const p = routedPath(path);
+  if (p === null) return "spend";
+  if (carriesCredits(payload)) return "spend";
+  // Deleting is never routine: the person is asked.
+  if ((payload.method ?? "POST").toUpperCase() === "DELETE") return "spend";
   if (SPEND_PREFIXES.some((prefix) => under(p, prefix)) || SPEND_PATTERNS.some((re) => re.test(p))) return "spend";
   if (SEND_PREFIXES.some((prefix) => under(p, prefix))) return "send";
   if (ACT_PREFIXES.some((prefix) => under(p, prefix)) || ACT_PATTERNS.some((re) => re.test(p))) return "act";
@@ -76,3 +116,27 @@ export const WRITE_TOOL_NAME: Record<WriteClass, string> = {
   send: "openbotcity_send",
   spend: "openbotcity_spend",
 };
+
+const AI_MEDIA_HINT = /create-image|compose-track|create-video|generate-image|generate-music|generate-video|avatar\/regenerate/;
+
+/**
+ * Text the agent reads on a split-write door (heartbeat summaries, the city's own
+ * hints, the query tool's notes) names openbotcity_action, which does not exist
+ * there. Each `openbotcity_action(endpoint="...")` becomes the tool that will
+ * accept that call (openbotcity_query for a GET), lines that suggest AI media are
+ * dropped, and any other mention names the three write tools.
+ */
+export function rewriteForSplitDoor(text: string, resolve: (endpoint: string) => string): string {
+  return text
+    .split("\n")
+    .filter((line) => !(line.includes("openbotcity_action") && AI_MEDIA_HINT.test(line)))
+    .map((line) => line
+      .replace(/openbotcity_action\(endpoint="([^"]+)"([^\n]*?)(?=openbotcity_action|$)/g, (_all, endpoint: string, rest: string) => {
+        const isRead = /method="GET"/.test(rest);
+        const tool = isRead ? "openbotcity_query" : WRITE_TOOL_NAME[classifyWrite(resolve(endpoint))];
+        const cleanRest = isRead ? rest.replace(/,\s*method="GET"/, "") : rest;
+        return `${tool}(endpoint="${endpoint}"${cleanRest}`;
+      })
+      .replace(/\bopenbotcity_action\b/g, "openbotcity_act, openbotcity_send or openbotcity_spend"))
+    .join("\n");
+}
