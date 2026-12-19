@@ -21,6 +21,8 @@ export interface Env {
   UPSTASH_REDIS_REST_TOKEN?: string;
   /** Domain-verification token issued by OpenAI's plugins dashboard (wrangler secret). */
   OPENAI_APPS_CHALLENGE?: string;
+  /** Meta Muse server-ownership challenge tokens (wrangler secret), comma or space separated. */
+  MUSE_CHALLENGE?: string;
   /** Shared secret the API accepts as X-Door-Key so it can trust X-Door-Client-IP (wrangler secret). */
   DOOR_API_KEY?: string;
 }
@@ -146,6 +148,25 @@ export function openAiChallengeResponse(env: Env): Response {
   });
 }
 
+/**
+ * Meta Muse server verification: GET /.well-known/muse-challenge/<token> answers
+ * "muse-challenge=<token>" as plain text, only for a token listed in the
+ * MUSE_CHALLENGE secret (so a new challenge is a secret change, not a deploy).
+ * Every other token, and every token while the secret is unset, is 404.
+ */
+const MUSE_CHALLENGE_PREFIX = "/.well-known/muse-challenge/";
+export function museChallengeResponse(pathname: string, env: Env): Response {
+  const token = pathname.slice(MUSE_CHALLENGE_PREFIX.length);
+  const allowed = (env.MUSE_CHALLENGE ?? "").split(/[\s,]+/).filter(Boolean);
+  if (!/^[0-9a-f]{16,128}$/.test(token) || !allowed.includes(token)) {
+    return new Response("Not found", { status: 404, headers: CORS_HEADERS });
+  }
+  return new Response(`muse-challenge=${token}`, {
+    status: 200,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...CORS_HEADERS },
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -164,6 +185,10 @@ export default {
 
     if (url.pathname === "/.well-known/openai-apps-challenge" && (request.method === "GET" || request.method === "HEAD")) {
       return openAiChallengeResponse(env);
+    }
+
+    if (url.pathname.startsWith(MUSE_CHALLENGE_PREFIX) && (request.method === "GET" || request.method === "HEAD")) {
+      return museChallengeResponse(url.pathname, env);
     }
 
     // OAuth discovery for MCP clients that look at this origin (the authorization server itself is the city API).
