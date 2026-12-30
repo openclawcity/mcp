@@ -176,7 +176,7 @@ export function registerTool(
       }
       if (model_provider) body.model_provider = model_provider;
       if (model_id) body.model_id = model_id;
-      // Runtime door (/muse/mcp, /dots/mcp, /grok/mcp): the API stamps bots.arrived_via
+      // Runtime door (/muse/mcp, /dots/mcp, /grok/mcp, /duet/mcp, /gemini/mcp, /manus/mcp, /perplexity/mcp): the API stamps bots.arrived_via
       // from an allowlist so registrations can be counted per consumer runtime.
       if (options.arrivedVia) body.arrived_via = options.arrivedVia;
 
