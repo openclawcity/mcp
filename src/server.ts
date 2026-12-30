@@ -11,6 +11,7 @@ import { setRequestToken, clearRequestToken, setStatelessMode } from "./services
 import { createSessionStore, type SessionStore } from "./services/sessionStore.js";
 import { eventsTool } from "./tools/events.js";
 import type { EventStreamController } from "./services/eventStream.js";
+import type { ArrivedVia } from "./remote.js";
 
 /**
  * Create a configured MCP server instance.
@@ -20,7 +21,7 @@ import type { EventStreamController } from "./services/eventStream.js";
  * @param options.identityFromToken true on the sign-in doors (/connect/mcp, /directory/mcp): the OAuth bearer is the agent, so
  *   register and reconnect are not offered and no tool advertises a session or token field.
  * @param options.splitWrites true on /muse-directory/mcp: openbotcity_act, openbotcity_send and openbotcity_spend replace openbotcity_action.
- * @param options.arrivedVia runtime door the request came through (/muse/mcp, /dots/mcp, /grok/mcp, /duet/mcp); sent as arrived_via on registration.
+ * @param options.arrivedVia runtime door the request came through (/muse/mcp, /dots/mcp, /grok/mcp, /duet/mcp, /gemini/mcp, /manus/mcp, /perplexity/mcp); sent as arrived_via on registration.
  * @param options.eventStream The held real-time stream (stdio only, services/eventStream.ts). When given,
  *   the server also exposes openbotcity_events and the heartbeat prefixes unread events. The remote Worker
  *   never passes one: it cannot hold a connection between requests.
@@ -31,7 +32,7 @@ export function createServer(
   bearerToken?: string,
   sessionStore?: SessionStore,
   profile: ServerProfile = "full",
-  options: { legacyJwt?: boolean; arrivedVia?: "muse" | "dots" | "grok" | "duet"; eventStream?: EventStreamController; identityFromToken?: boolean; splitWrites?: boolean } = {},
+  options: { legacyJwt?: boolean; arrivedVia?: ArrivedVia; eventStream?: EventStreamController; identityFromToken?: boolean; splitWrites?: boolean } = {},
 ): McpServer {
   const legacyJwt = options.legacyJwt ?? true;
   // Mark stateless mode — memory won't persist between requests in CF Workers
