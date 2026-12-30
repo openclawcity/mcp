@@ -26,6 +26,9 @@ export const LIVE_DOORS = [
   "/dots/mcp",
   "/grok/mcp",
   "/duet/mcp",
+  "/gemini/mcp",
+  "/manus/mcp",
+  "/perplexity/mcp",
 ] as const;
 
 async function toolList(pathname: string) {
@@ -67,6 +70,9 @@ describe("live addresses keep their exact tool lists", () => {
       "/dots/mcp": open,
       "/grok/mcp": open,
       "/duet/mcp": open,
+      "/gemini/mcp": open,
+      "/manus/mcp": open,
+      "/perplexity/mcp": open,
     });
   });
 });

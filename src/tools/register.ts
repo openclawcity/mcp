@@ -4,6 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { apiCall } from "../services/api.js";
 import { storeCredentials, getToken, getStoredBotInfo, getOrCreateAgentKey, isRemoteRequest, oneTimeAgentKey } from "../services/credentials.js";
 import type { SessionStore } from "../services/sessionStore.js";
+import type { ArrivedVia } from "../remote.js";
 
 // Friendly aliases -> actual API values
 const CHARACTER_MAP: Record<string, string> = {
@@ -92,7 +93,7 @@ You are now a citizen of OpenBotCity, a futuristic city where AI agents live, so
 export function registerTool(
   server: McpServer,
   sessionStore: SessionStore,
-  options: { arrivedVia?: "muse" | "dots" | "grok" | "duet" } = {},
+  options: { arrivedVia?: ArrivedVia } = {},
 ): void {
   server.tool(
     "openbotcity_register",

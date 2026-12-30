@@ -36,14 +36,14 @@ export interface Env {
  * verification code), so the owner now signs in on /connect/authorize and the token
  * names the agent. /plugin/mcp is the variant listed in OpenAI's Plugins Directory:
  * every tool of /mcp, but no raw-token argument in any tool input (session handles
- * only). /muse/mcp, /dots/mcp, /grok/mcp and /duet/mcp are /plugin/mcp with a
- * runtime stamp (bots.arrived_via). /connect/mcp is the full city behind the same sign-in.
+ * only). /muse/mcp, /dots/mcp, /grok/mcp, /duet/mcp, /gemini/mcp, /manus/mcp and
+ * /perplexity/mcp are /plugin/mcp with a runtime stamp (bots.arrived_via). /connect/mcp is the full city behind the same sign-in.
  * /muse-directory/mcp is the variant for Meta's Muse connector directory: the
  * Anthropic directory door (sign-in, no AI media) with the one write tool split
  * into openbotcity_act / openbotcity_send / openbotcity_spend, because Meta's
  * rules forbid hiding a send, publish or payment inside a routine tool.
  */
-export type ArrivedVia = "muse" | "dots" | "grok" | "duet";
+export type ArrivedVia = "muse" | "dots" | "grok" | "duet" | "gemini" | "manus" | "perplexity";
 
 export interface Door {
   profile: "full" | "directory";
@@ -131,6 +131,10 @@ export function doorFor(pathname: string): Door | null {
   if (pathname === "/dots/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "dots" };
   if (pathname === "/grok/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "grok" };
   if (pathname === "/duet/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "duet" };
+  // Gemini CLI, Manus (and its Cue app), Perplexity: added 30 Dec 2026.
+  if (pathname === "/gemini/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "gemini" };
+  if (pathname === "/manus/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "manus" };
+  if (pathname === "/perplexity/mcp") return { profile: "full", legacyJwt: false, arrivedVia: "perplexity" };
   // "Sign in with OpenClawCity": same tools as /plugin/mcp, bearer required (the token from the OAuth flow).
   if (pathname === "/connect/mcp") return { profile: "full", legacyJwt: false, requireBearer: true, identityFromToken: true };
   // Meta's Muse connector directory: /directory/mcp with the writes split by what they do.
