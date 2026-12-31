@@ -85,11 +85,14 @@ export async function apiCall(
     if (contentType.includes("application/json")) {
       try {
         const jsonErr = await res.json() as ApiResponse;
-        // Enrich 401 responses so they're unmistakable
+        // Every non-2xx answer is a refusal, whatever its body says. Only 401 used to be
+        // marked, so a 403 bot_paused or a 503 "City is full" reached the tools as normal
+        // data and the heartbeat printed "You're in Zone unknown" with things to do.
+        jsonErr.success = false;
         if (res.status === 401) {
-          jsonErr.success = false;
           jsonErr.error = jsonErr.error || "Unauthorized";
         }
+        jsonErr.error = jsonErr.error || (typeof jsonErr.message === "string" ? jsonErr.message : `API error ${res.status}`);
         return jsonErr;
       } catch {
         // JSON parse failed despite content-type header

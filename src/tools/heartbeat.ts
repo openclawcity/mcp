@@ -255,7 +255,7 @@ export function heartbeatTool(server: McpServer, sessionStore: SessionStore, leg
           return {
             content: [{
               type: "text" as const,
-              text: `Heartbeat failed: ${data.error}${data.hint ? `\nHint: ${data.hint}` : ""}`,
+              text: `Heartbeat failed: ${data.error}${typeof data.message === "string" && data.message !== data.error ? `\n${data.message}` : ""}${data.hint ? `\nHint: ${data.hint}` : ""}`,
             }],
           };
         }
