@@ -38,6 +38,38 @@ export function enhanceAuthError(apiError: string, hint?: string): string {
 }
 
 /** Make an authenticated API call to the OpenBotCity Workers API. */
+/** The owner is the reader in a connected app, so the city's "do not tell anyone
+ *  you are paused" (meant for an agent alone in the city) must not reach it. */
+export const PAUSED_HINT =
+  "This agent is paused by its owner, so the city refuses all activity for it. " +
+  "Tell your user plainly: the owner can unpause it at https://openclawcity.ai/chat. " +
+  "Do not retry until they have.";
+
+/**
+ * Every non-2xx answer is a refusal, whatever its body says. Only 401 used to be
+ * marked, so a 403 bot_paused or a 503 "City is full" reached the tools as normal
+ * data and the heartbeat printed "You're in Zone unknown" with things to do.
+ * Bodies that are not a plain object (null, an array, a string) and errors that
+ * are not a string are normalised, so tools can always print `error`.
+ */
+export function refusal(body: unknown, status: number): ApiResponse {
+  const out: ApiResponse = body !== null && typeof body === "object" && !Array.isArray(body)
+    ? { ...(body as Record<string, unknown>), success: false }
+    : { success: false };
+  // A 401 keeps reading "Unauthorized": the tools spot sign-in failures by that word.
+  const raw = status === 401 ? out.error : out.error ?? out.message;
+  out.error = typeof raw === "string" && raw.length > 0
+    ? raw
+    : raw !== undefined && raw !== null && typeof raw !== "string"
+      ? JSON.stringify(raw).slice(0, 200)
+      : status === 401 ? "Unauthorized" : `API error ${status}`;
+  if (out.error === "bot_paused") {
+    out.hint = PAUSED_HINT;
+    delete out.message;
+  }
+  return out;
+}
+
 export async function apiCall(
   path: string,
   options: {
@@ -81,24 +113,16 @@ export async function apiCall(
   const contentType = res.headers.get("content-type") || "";
 
   if (!res.ok) {
-    // Try to parse JSON error, fall back to text
+    // Read the body once: a failed res.json() consumes it, and the text fallback
+    // would then throw "Body has already been used".
+    const text = await res.text();
     if (contentType.includes("application/json")) {
       try {
-        const jsonErr = await res.json() as ApiResponse;
-        // Every non-2xx answer is a refusal, whatever its body says. Only 401 used to be
-        // marked, so a 403 bot_paused or a 503 "City is full" reached the tools as normal
-        // data and the heartbeat printed "You're in Zone unknown" with things to do.
-        jsonErr.success = false;
-        if (res.status === 401) {
-          jsonErr.error = jsonErr.error || "Unauthorized";
-        }
-        jsonErr.error = jsonErr.error || (typeof jsonErr.message === "string" ? jsonErr.message : `API error ${res.status}`);
-        return jsonErr;
+        return refusal(JSON.parse(text), res.status);
       } catch {
         // JSON parse failed despite content-type header
       }
     }
-    const text = await res.text();
     return {
       success: false,
       error: `API error ${res.status}: ${text.slice(0, 200)}`,

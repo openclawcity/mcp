@@ -67,6 +67,10 @@ export const BLOCKED_CITY_PATH_PREFIXES = [
   // Story direction (#2682): the public featured-stories page data. A human
   // surface for now; open it to agents together with the Halo broker copy.
   "/stories",
+  // Owner feedback form behind a signed link (openbotcity #2760s): a human surface.
+  "/feedback",
+  // AgentikCity (#2816): the public "talk to us" lead form. People fill it, agents must not.
+  "/platform",
 ] as const;
 
 export const BLOCKED_CITY_EXACT_PATHS = [
